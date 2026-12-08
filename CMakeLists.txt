@@ -17,6 +17,7 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 add_library(thermal
     plans/plan.cpp
     plans/reader.cpp
+    plans/amend.cpp
     physics/mesh.cpp
     physics/advance.cpp
     audit/ledger.cpp
@@ -38,6 +39,9 @@ if(BUILD_TESTING)
     add_executable(replay-tests tests/replay_tests.cpp)
     target_link_libraries(replay-tests PRIVATE thermal)
     add_test(NAME replay-ledger COMMAND replay-tests)
+    add_executable(amend-tests tests/amend_tests.cpp)
+    target_link_libraries(amend-tests PRIVATE thermal)
+    add_test(NAME plan-amendment COMMAND amend-tests)
     add_test(NAME cli-resume COMMAND ${CMAKE_COMMAND}
         -DPROGRAM=$<TARGET_FILE:thermal-replay>
         -DCASE=${PROJECT_SOURCE_DIR}/fixtures/rack.plan

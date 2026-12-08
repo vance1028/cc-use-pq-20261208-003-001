@@ -1,4 +1,5 @@
 #include "audit/report.hpp"
+#include "plans/amend.hpp"
 #include "replay/checkpoint.hpp"
 
 #include <fstream>
@@ -12,12 +13,13 @@ namespace {
 
 constexpr std::string_view usage =
     "Usage: thermal-replay PLAN --output DIRECTORY [--stop-after PHASE]\n"
-    "                      [--resume CHECKPOINT] [--peak-rss]\n";
+    "                      [--resume CHECKPOINT [--amend PLAN]] [--peak-rss]\n";
 
 struct Options {
     std::filesystem::path plan;
     std::filesystem::path output;
     std::optional<std::filesystem::path> resume;
+    std::optional<std::filesystem::path> amend;
     std::optional<std::string> stop;
     bool peak_rss{};
 };
@@ -34,7 +36,7 @@ Options parse_arguments(int argc, char** argv) {
             options.peak_rss = true;
             continue;
         }
-        if (flag != "--output" && flag != "--resume" && flag != "--stop-after") {
+        if (flag != "--output" && flag != "--resume" && flag != "--stop-after" && flag != "--amend") {
             throw std::invalid_argument("unknown or repeated option: " + std::string(flag));
         }
         if (++i == argc || argv[i][0] == '\0' || std::string_view(argv[i]).substr(0, 2) == "--") {
@@ -44,6 +46,8 @@ Options parse_arguments(int argc, char** argv) {
             options.output = argv[i];
         } else if (flag == "--resume" && !options.resume) {
             options.resume = argv[i];
+        } else if (flag == "--amend" && !options.amend) {
+            options.amend = argv[i];
         } else if (flag == "--stop-after" && !options.stop) {
             options.stop = argv[i];
         } else {
@@ -52,6 +56,9 @@ Options parse_arguments(int argc, char** argv) {
     }
     if (options.output.empty()) {
         throw std::invalid_argument("--output is required");
+    }
+    if (options.amend && !options.resume) {
+        throw std::invalid_argument("--amend requires --resume with a checkpoint of completed phases");
     }
     return options;
 }
@@ -78,9 +85,18 @@ int execute(const Options& options) {
     const auto plan = thermal::load_plan(options.plan);
     const auto mesh = thermal::build_mesh(plan);
     auto state = options.resume ? thermal::load_checkpoint(*options.resume, plan, mesh) : thermal::start(plan);
-    const auto end = options.stop ? thermal::find_stop(plan, *options.stop) : plan.phases.size();
-    thermal::replay_until(plan, mesh, state, end);
-    thermal::publish_bundle(options.output, plan, state);
+    auto calendar = plan;
+    if (options.amend) {
+        // The checkpoint was validated against the original plan above, so the
+        // provenance chain is intact. The amendment may only rewrite phases at
+        // or after the checkpoint cursor; geometry, materials and the step are
+        // identical, so the mesh built from the original plan stays valid.
+        calendar = thermal::load_plan(*options.amend);
+        thermal::amend_plan(plan, calendar, state);
+    }
+    const auto end = options.stop ? thermal::find_stop(calendar, *options.stop) : calendar.phases.size();
+    thermal::replay_until(calendar, mesh, state, end);
+    thermal::publish_bundle(options.output, calendar, state);
     std::cout << "completed_phases=" << state.next_phase
               << " time_ms=" << state.history.back().end
               << " cells=" << state.field.size() << '\n';

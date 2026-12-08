@@ -17,6 +17,18 @@ build/thermal-replay fixtures/rack.plan --output run-output/full --resume run-ou
 
 `--stop-after` 接受阶段名，并在该阶段结束后保存结果。恢复时要使用与断点对应的原计划文件。输出目录必须是新目录，父目录必须存在。多个进程写同一目录会争用同一个暂存位置，先持有者负责发布，后到者会报错。进程被强制终止后，若留下同名 `.pending` 目录，确认没有进程再写入后可清理该暂存目录或另选输出位置。同一套二进制、输入和执行环境下，逐阶段恢复与完整运行生成相同的结果。校验和用于发现截断和意外损坏。
 
+## 计划更正与续算
+
+试验中途冷却资源改期时，已交接的温升凭证不能从头重跑。更正续算需要三样资料：签发断点的原计划、对应断点、改期后的计划。
+
+```sh
+build/thermal-replay fixtures/rack.plan --output run-output/ramp --stop-after ramp
+build/thermal-replay fixtures/rack.plan --resume run-output/ramp/checkpoint.txt \
+  --amend fixtures/rack-rescheduled.plan --output run-output/amended
+```
+
+`--amend` 必须与 `--resume` 一起使用。更正只作用于断点之后尚未开始的阶段：持续时间、热源、边界条件以及阶段的增删都可调整；网格、材料、步长和已结束阶段的全部记录必须与原计划逐项一致，否则命令拒绝继续且不产生输出。若更正从段界时刻起改变负载，之前最后一步仍属于原阶段，后续第一步使用新工况。断点内记录了签发计划的标识：更正时先核对断点确实来自所给原计划，续算后的新断点改记改期计划的标识；再次改期时以改期计划作为原计划核对，形成连续来源链。缺少原计划、断点与计划不对应或更正涉及已结束阶段时都会被拒绝。不带 `--amend` 的原计划续算入口不变，改期后的计划同样可以直接从头回放。
+
 ## 计划格式
 
 计划为本地纯文本，记录按空白分词，`#` 起为注释。几何声明在第一个阶段之前。名称区分大小写，可用 ASCII 字母、数字、点、下划线与连字符，最多 48 字符。绝对温度用 K。下表中的起止坐标为左闭右开区间，索引从 0 开始。
@@ -46,7 +58,7 @@ build/thermal-replay fixtures/rack.plan --output run-output/full --resume run-ou
 
 ## 参考解与内存验收
 
-CTest 包含解析衰减、稳态制造解、混合边界、非均匀界面和中断恢复。用 ASan 单独编译并运行同一套测试，然后在最大支持网格分别回放普通构建和 ASan 构建。普通构建通过进程的 Linux `VmHWM` 读取峰值常驻内存，上限定为这个夹具下的 96 MiB。
+CTest 包含解析衰减、稳态制造解、混合边界、非均匀界面、中断恢复和计划更正续算。用 ASan 单独编译并运行同一套测试，然后在最大支持网格分别回放普通构建和 ASan 构建。普通构建通过进程的 Linux `VmHWM` 读取峰值常驻内存，上限定为这个夹具下的 96 MiB。
 
 ```sh
 cmake -S . -B build-asan -DCMAKE_CXX_COMPILER=clang++-14 -DCMAKE_BUILD_TYPE=Debug -DTHERMAL_ASAN=ON

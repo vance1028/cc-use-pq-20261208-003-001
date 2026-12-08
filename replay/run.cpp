@@ -1,5 +1,7 @@
 #include "replay/run.hpp"
 
+#include "plans/amend.hpp"
+
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -52,6 +54,10 @@ void replay_until(const Plan& plan, const Mesh& mesh, ReplayState& state, std::s
         ++state.next_phase;
     }
     validate_history(plan, mesh, state.field, state.next_phase, state.history);
+}
+
+void amend_plan(const Plan& original, const Plan& revised, const ReplayState& state) {
+    validate_amendment(original, revised, state.next_phase);
 }
 
 }
